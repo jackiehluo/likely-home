@@ -49,7 +49,7 @@ public struct JevClient: Sendable {
         guard let url = URL(string: "https://api.typesafe.ai/v1/systemone") else { return nil }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.timeoutInterval = 1.8
+        request.timeoutInterval = 8
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try? JSONEncoder().encode(JevRequestBody(context: context, channels: channels))

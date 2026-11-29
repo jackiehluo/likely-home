@@ -2,6 +2,8 @@ import type { Channel, Ranking } from "./domain";
 
 export const RANKING_POLICY = {
   maxCandidates: 255,
+  // Channels render in Are.na order right away, so a slow answer only delays the re-sort.
+  requestTimeoutMs: 8000,
   batchFinalists: 5,
   minimumTopProbability: 0.2,
   minimumLead: 0.03,

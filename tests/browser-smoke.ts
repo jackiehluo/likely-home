@@ -53,6 +53,17 @@ try {
   await button.waitFor({ state: "visible" });
   await page.getByRole("button", { name: "Close" }).click();
 
+  let jevWinner: string | null = null;
+  await context.route("https://api.typesafe.ai/**", async (route) => {
+    const criteria = route.request().postDataJSON().questions.home.criteria as Record<string, string>;
+    const keys = Object.keys(criteria);
+    const winner = keys[keys.length - 1];
+    jevWinner = criteria[winner].split(" — ")[0];
+    // Slower than the old 1.8 s cutoff, which silently dropped the ranking.
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 3000));
+    const probabilities = Object.fromEntries(keys.map((key) => [key, key === winner ? 0.9 : 0.1 / Math.max(1, keys.length - 1)]));
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ answers: { home: { choice: winner, probabilities } } }) });
+  });
   await context.route("https://api.are.na/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -146,6 +157,13 @@ try {
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByText("Reading", { exact: true }).waitFor({ state: "visible" });
   await page.getByText("References", { exact: true }).waitFor({ state: "visible" });
+  await page.waitForFunction(
+    (title) => document.querySelector("likely-home-overlay")?.shadowRoot?.querySelector(".lh-channel")?.textContent?.includes(title) ?? false,
+    await (async () => { for (let i = 0; i < 50 && !jevWinner; i++) await page.waitForTimeout(100); return jevWinner; })(),
+    { timeout: 8000 },
+  ).catch(async () => { throw new Error(`A slow Jev answer did not re-sort channels (expected ${jevWinner} first, got ${await page.locator(".lh-channel").first().innerText()})`); });
+  await mkdir(resolve("work/verification"), { recursive: true });
+  await page.screenshot({ path: resolve("work/verification/jev-ranked.png") });
   for (const [title, visibility, iconCount] of [["Reading", "private", 1], ["References", "public", 1], ["Overflow channel 0", "closed", 0]] as const) {
     const row = page.locator(".lh-channel", { hasText: title });
     if ((await row.locator(".lh-channel-visibility-icon").count()) !== iconCount) throw new Error(`${visibility} channel has the wrong icon count`);

@@ -9,6 +9,19 @@ function channel(id: number): Channel {
 }
 
 describe("Jev channel ranking", () => {
+  test("waits for a Jev answer that takes a few seconds", async () => {
+    const channels = Array.from({ length: 3 }, (_, index) => channel(index + 1));
+    const ranking = await rankChannelsWithKey("test-key", context, channels, async (_url, init) => {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(resolve, 2500);
+        init?.signal?.addEventListener("abort", () => { clearTimeout(timer); reject(new DOMException("Aborted", "AbortError")); });
+      });
+      return Response.json({ answers: { home: { choice: "channel_3", probabilities: { channel_1: 0.1, channel_2: 0.1, channel_3: 0.8 } } } });
+    });
+
+    expect(ranking?.orderedIds[0]).toBe(3);
+  }, 10_000);
+
   test("ranks a full list larger than the old 50-channel cap", async () => {
     const channels = Array.from({ length: 60 }, (_, index) => channel(index + 1));
     const ranking = await rankChannelsWithKey("test-key", context, channels, async (_url, init) => {

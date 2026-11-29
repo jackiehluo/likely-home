@@ -19,7 +19,7 @@ type JevRequest = (input: string | URL | Request, init?: RequestInit) => Promise
 
 async function askJev(apiKey: string, context: PageContext, channels: readonly Channel[], request: JevRequest): Promise<ReadonlyMap<string, number> | null> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 1800);
+  const timeout = setTimeout(() => controller.abort(), RANKING_POLICY.requestTimeoutMs);
   try {
     const criteria = Object.fromEntries(channels.map((channel) => [
       optionKey(channel.id),
@@ -49,10 +49,14 @@ async function askJev(apiKey: string, context: PageContext, channels: readonly C
       }),
       signal: controller.signal,
     });
-    if (!response.ok) return null;
+    if (!response.ok) {
+      console.warn(`Jev ranking failed (${response.status})`);
+      return null;
+    }
     const answer = JevResponse.parse(await response.json()).answers.home;
     return new Map(Object.entries(answer.probabilities));
-  } catch {
+  } catch (error) {
+    console.warn(controller.signal.aborted ? "Jev ranking timed out" : "Jev ranking failed", error);
     return null;
   } finally {
     clearTimeout(timeout);
