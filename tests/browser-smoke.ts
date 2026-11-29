@@ -54,11 +54,13 @@ try {
   await page.getByRole("button", { name: "Close" }).click();
 
   let jevWinner: string | null = null;
+  let jevCalls = 0;
   await context.route("https://api.typesafe.ai/**", async (route) => {
+    jevCalls += 1;
     const criteria = route.request().postDataJSON().questions.home.criteria as Record<string, string>;
     const keys = Object.keys(criteria);
-    const winner = keys[keys.length - 1];
-    jevWinner = criteria[winner].split(" — ")[0];
+    const winner = keys[keys.length - 1] ?? "";
+    jevWinner = (criteria[winner] ?? "").split(" — ")[0] ?? null;
     // Slower than the old 1.8 s cutoff, which silently dropped the ranking.
     await new Promise((resolveDelay) => setTimeout(resolveDelay, 3000));
     const probabilities = Object.fromEntries(keys.map((key) => [key, key === winner ? 0.9 : 0.1 / Math.max(1, keys.length - 1)]));
@@ -157,13 +159,40 @@ try {
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByText("Reading", { exact: true }).waitFor({ state: "visible" });
   await page.getByText("References", { exact: true }).waitFor({ state: "visible" });
+  await page.getByRole("status").filter({ hasText: "Sorting…" }).waitFor({ state: "visible" });
+  await mkdir(resolve("work/verification"), { recursive: true });
+  await page.screenshot({ path: resolve("work/verification/jev-sorting.png") });
   await page.waitForFunction(
     (title) => document.querySelector("likely-home-overlay")?.shadowRoot?.querySelector(".lh-channel")?.textContent?.includes(title) ?? false,
-    await (async () => { for (let i = 0; i < 50 && !jevWinner; i++) await page.waitForTimeout(100); return jevWinner; })(),
+    await (async () => { for (let i = 0; i < 50 && !jevWinner; i++) await page.waitForTimeout(100); return jevWinner ?? ""; })(),
     { timeout: 8000 },
   ).catch(async () => { throw new Error(`A slow Jev answer did not re-sort channels (expected ${jevWinner} first, got ${await page.locator(".lh-channel").first().innerText()})`); });
   await mkdir(resolve("work/verification"), { recursive: true });
   await page.screenshot({ path: resolve("work/verification/jev-ranked.png") });
+  if (await page.getByText("Sorting…").isVisible()) throw new Error("The sorting indicator stayed after Jev answered");
+  const callsAfterRanking = jevCalls;
+  await page.getByPlaceholder("Search channels").fill("channel");
+  await page.waitForTimeout(600);
+  if (jevCalls !== callsAfterRanking) throw new Error(`Searching asked Jev again (${jevCalls - callsAfterRanking} extra calls)`);
+  if (await page.getByText("Sorting…").isVisible()) throw new Error("Searching restarted the sorting wait");
+  const firstSearchResult = await page.locator(".lh-channel").first().innerText();
+  const winnerTitle = jevWinner as string | null;
+  if (winnerTitle?.toLowerCase().includes("channel") && !firstSearchResult.includes(winnerTitle)) throw new Error(`Search results lost the Jev order: ${firstSearchResult}`);
+  await page.getByPlaceholder("Search channels").fill("");
+  await page.waitForTimeout(600);
+  await page.getByRole("button", { name: "Close" }).click();
+  await page.locator("likely-home-overlay").waitFor({ state: "detached" });
+  await worker.evaluate(`(async () => {
+    const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+    await chrome.tabs.sendMessage(tabs[0].id, { type: "open-overlay", source: "page" });
+  })()`);
+  await page.getByText("Reading", { exact: true }).waitFor({ state: "visible" });
+  await page.waitForFunction(
+    (title) => document.querySelector("likely-home-overlay")?.shadowRoot?.querySelector(".lh-channel")?.textContent?.includes(title) ?? false,
+    winnerTitle ?? "",
+    { timeout: 1000 },
+  ).catch(() => { throw new Error("Reopening the same page waited on Jev again"); });
+  if (jevCalls !== callsAfterRanking) throw new Error("Reopening the same page asked Jev again");
   for (const [title, visibility, iconCount] of [["Reading", "private", 1], ["References", "public", 1], ["Overflow channel 0", "closed", 0]] as const) {
     const row = page.locator(".lh-channel", { hasText: title });
     if ((await row.locator(".lh-channel-visibility-icon").count()) !== iconCount) throw new Error(`${visibility} channel has the wrong icon count`);

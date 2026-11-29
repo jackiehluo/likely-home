@@ -1,3 +1,4 @@
+import { browser } from "wxt/browser";
 import { z } from "zod";
 import type { Channel, PageContext, Ranking } from "./domain";
 import { optionKey, orderChannels, RANKING_POLICY } from "./ranking";
@@ -9,10 +10,31 @@ const ChoiceAnswer = z.object({
 }).passthrough();
 const JevResponse = z.object({ answers: z.object({ home: ChoiceAnswer }).passthrough() }).passthrough();
 
+const RANKING_CACHE_KEY = "jevRankingCache";
+const RANKING_CACHE_LIMIT = 20;
+type RankingCacheEntry = { key: string; ranking: Ranking };
+
+// Reopening the extension on the same page reuses the last answer instead of waiting on Jev again.
+async function rankingCacheKey(context: PageContext, channels: readonly Channel[]): Promise<string> {
+  const input = JSON.stringify([context.url, context.selectedText, channels.map(({ id, title, description }) => [id, title, description])]);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export async function rankChannels(context: PageContext, input: readonly Channel[]): Promise<Ranking | null> {
   const { jevApiKey } = await getSettings();
   if (!jevApiKey) return null;
-  return rankChannelsWithKey(jevApiKey, context, input, fetch);
+  const key = await rankingCacheKey(context, input);
+  const stored = await browser.storage.session.get(RANKING_CACHE_KEY).catch(() => ({} as Record<string, unknown>));
+  const entries: RankingCacheEntry[] = Array.isArray(stored[RANKING_CACHE_KEY]) ? stored[RANKING_CACHE_KEY] as RankingCacheEntry[] : [];
+  const cached = entries.find((entry) => entry.key === key);
+  if (cached) return cached.ranking;
+  const ranking = await rankChannelsWithKey(jevApiKey, context, input, fetch);
+  if (ranking) {
+    const next = [{ key, ranking }, ...entries.filter((entry) => entry.key !== key)].slice(0, RANKING_CACHE_LIMIT);
+    await browser.storage.session.set({ [RANKING_CACHE_KEY]: next }).catch(() => undefined);
+  }
+  return ranking;
 }
 
 type JevRequest = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;

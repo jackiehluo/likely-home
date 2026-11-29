@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Channel } from "../src/domain";
-import { optionKey, orderChannels } from "../src/ranking";
+import { optionKey, orderChannels, rankSubset } from "../src/ranking";
 
 const channels: readonly Channel[] = [
   { id: 1, slug: "one", title: "Architecture", description: "Buildings", visibility: "public" },
@@ -33,5 +33,14 @@ describe("orderChannels", () => {
       [optionKey(2), 0.5],
     ]));
     expect(result).toBeNull();
+  });
+});
+
+describe("rankSubset", () => {
+  test("orders search results by the full-list ranking", () => {
+    const ranking = { orderedIds: [3, 1, 2, 4], suggestedIds: [3, 1] };
+    const channels = [1, 2, 3].map((id) => ({ id, slug: `c${id}`, title: `C${id}`, description: "", visibility: "private" as const }));
+    expect(rankSubset(ranking, channels)).toEqual({ orderedIds: [3, 1, 2], suggestedIds: [3, 1] });
+    expect(rankSubset(ranking, channels.slice(1, 2))).toEqual({ orderedIds: [2], suggestedIds: [] });
   });
 });

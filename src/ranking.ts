@@ -41,3 +41,14 @@ export function orderChannels(
 export function optionKey(channelId: number): string {
   return `channel_${channelId}`;
 }
+
+// Orders a filtered list by its position in a ranking of the full list.
+export function rankSubset(ranking: Ranking, channels: readonly Channel[]): Ranking {
+  const position = new Map(ranking.orderedIds.map((id, index) => [id, index]));
+  const ids = new Set(channels.map(({ id }) => id));
+  const orderedIds = channels
+    .map(({ id }, index) => ({ id, index, rank: position.get(id) ?? Number.POSITIVE_INFINITY }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .map(({ id }) => id);
+  return { orderedIds, suggestedIds: ranking.suggestedIds.filter((id) => ids.has(id)) };
+}

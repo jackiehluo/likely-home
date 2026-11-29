@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { initialCaptureState, transition } from "../domain";
-import type { Channel, ChannelVisibility, PageContext } from "../domain";
+import type { Channel, ChannelVisibility, PageContext, Ranking } from "../domain";
+import { rankSubset } from "../ranking";
 import type { ExtractedCapture } from "./extract";
 import { request } from "./runtime";
 
@@ -48,6 +49,30 @@ export function CaptureOverlay({ capture, onClose, rankingContext, notice }: Pro
     | { kind: "creating"; title: string; visibility: ChannelVisibility }
   >({ kind: "closed" });
 
+  // Jev ranks the full channel list once per open. Searches reuse that ranking
+  // instead of asking Jev again, so typing never restarts the wait.
+  const fullRanking = useRef<{ status: "idle" | "pending" | "failed" } | { status: "ready"; ranking: Ranking }>({ status: "idle" });
+  const latestList = useRef<{ requestId: number; channels: readonly Channel[] } | null>(null);
+
+  const applyFullRanking = useCallback(() => {
+    const latest = latestList.current;
+    const current = fullRanking.current;
+    if (!latest) return;
+    if (current.status === "failed") return dispatch({ type: "ranking-unavailable", requestId: latest.requestId });
+    if (current.status !== "ready") return;
+    dispatch({ type: "channels-ranked", ranking: rankSubset(current.ranking, latest.channels), requestId: latest.requestId });
+  }, []);
+
+  const startFullRanking = useCallback(async (channels: readonly Channel[]) => {
+    fullRanking.current = { status: "pending" };
+    const context = rankingContext ? await rankingContext : capture.context;
+    const response = context ? await request({ type: "rank-channels", context, channels }) : null;
+    fullRanking.current = response?.ok && response.type === "ranking" && response.ranking
+      ? { status: "ready", ranking: response.ranking }
+      : { status: "failed" };
+    applyFullRanking();
+  }, [applyFullRanking, capture.context, rankingContext]);
+
   const loadChannels = useCallback(async (query: string) => {
     const requestId = ++nextRequestId.current;
     dispatch({ type: "channels-requested", query, requestId });
@@ -55,15 +80,21 @@ export function CaptureOverlay({ capture, onClose, rankingContext, notice }: Pro
     if (!response.ok) return dispatch({ type: "failed", error: { kind: "channels", message: response.message } });
     if (response.type !== "channels") return dispatch({ type: "failed", error: { kind: "channels", message: "Are.na returned an unexpected response." } });
     dispatch({ type: "channels-loaded", channels: response.channels, requestId });
-    const context = rankingContext ? await rankingContext : capture.context;
-    if (!context) return dispatch({ type: "ranking-unavailable", requestId });
-    const ranking = await request({ type: "rank-channels", context, channels: response.channels });
-    if (!ranking.ok || ranking.type !== "ranking" || !ranking.ranking) {
-      dispatch({ type: "ranking-unavailable", requestId });
+    latestList.current = { requestId, channels: response.channels };
+    if (fullRanking.current.status === "idle" && !query.trim()) {
+      void startFullRanking(response.channels);
       return;
     }
-    dispatch({ type: "channels-ranked", ranking: ranking.ranking, requestId });
-  }, [capture.context, rankingContext]);
+    if (fullRanking.current.status === "idle") {
+      // A search finished before the first full list did; rank everything once.
+      const all = await request({ type: "list-channels", query: "" });
+      if (fullRanking.current.status === "idle") {
+        if (all.ok && all.type === "channels") void startFullRanking(all.channels);
+        else fullRanking.current = { status: "failed" };
+      }
+    }
+    applyFullRanking();
+  }, [applyFullRanking, startFullRanking]);
 
   useEffect(() => {
     void request({ type: "get-status" }).then((response) => {
@@ -207,6 +238,12 @@ export function CaptureOverlay({ capture, onClose, rankingContext, notice }: Pro
             <div className="lh-search-wrap">
               <span className="lh-search-icon" aria-hidden="true">⌕</span>
               <input className="lh-search" type="search" placeholder="Search channels" value={searchValue} onChange={(event) => search(event.currentTarget.value)} autoFocus />
+              {state.ranking === "pending" && state.phase === "ready" ? (
+                <>
+                  <span className="lh-sorting" role="status">Sorting…</span>
+                  <span className="lh-sorting-bar" aria-hidden="true" />
+                </>
+              ) : null}
             </div>
             {state.error ? (
               <div className="lh-error-banner" role="alert">
