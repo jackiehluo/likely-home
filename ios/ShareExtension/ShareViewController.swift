@@ -36,6 +36,7 @@ final class ShareModel: ObservableObject {
     @Published var order: [ChannelID] = []
     @Published var selection = ChannelSelection()
     @Published var query = ""
+    @Published var sorting = false
     @Published var saveError: String?
     @Published var showingCreate = false
     @Published var newChannelTitle = ""
@@ -74,8 +75,22 @@ final class ShareModel: ObservableObject {
                     } catch { /* Keep the cached list and retry next time. */ }
                 }
             }
-            if let capture, let ranking = await JevClient(apiKey: key).rank(context: capture.context, channels: channels) {
-                order = ranking.orderedIDs
+            if let capture {
+                let cacheKey = RankingCache.cacheKey(context: capture.context, channels: channels)
+                if let cached = RankingCache.read(cacheKey) {
+                    order = cached.orderedIDs
+                } else {
+                    sorting = true
+                    let ranked = channels
+                    let ranking = await JevClient(apiKey: key).rank(context: capture.context, channels: ranked)
+                    sorting = false
+                    if let ranking {
+                        RankingCache.write(ranking, for: cacheKey)
+                        // Keep any channel created while Jev was working at the top.
+                        let added = order.filter { id in !ranked.contains { $0.id == id } }
+                        order = added + ranking.orderedIDs
+                    }
+                }
             }
         } catch { phase = .failed(error.localizedDescription) }
     }
@@ -358,10 +373,17 @@ struct ShareView: View {
                     .font(.custom("Arial", size: 14))
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
+                if model.sorting {
+                    Text("Sorting…")
+                        .font(.custom("Arial", size: 12))
+                        .foregroundStyle(ShareStyle.muted)
+                        .accessibilityLabel("Sorting channels with Jev")
+                }
             }
             .padding(.horizontal, 10)
             .frame(height: 36)
             .overlay(Rectangle().stroke(ShareStyle.searchBorder, lineWidth: 1))
+            .overlay(alignment: .bottom) { if model.sorting { SortingBar() } }
             .padding(10)
             .overlay(alignment: .bottom) { ShareStyle.rule }
 
@@ -524,4 +546,23 @@ private enum ShareStyle {
     static let form = Color(red: 0.97, green: 0.97, blue: 0.955)
     static let disabled = Color(white: 0.78)
     static var rule: some View { Rectangle().fill(line).frame(height: 1) }
+}
+
+/// A thin line that sweeps along the search field while Jev is sorting.
+private struct SortingBar: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var sweeping = false
+
+    var body: some View {
+        GeometryReader { proxy in
+            Rectangle()
+                .fill(Color.primary.opacity(reduceMotion ? 0.35 : 1))
+                .frame(width: reduceMotion ? proxy.size.width : proxy.size.width * 0.3, height: 1)
+                .offset(x: reduceMotion ? 0 : (sweeping ? proxy.size.width : -proxy.size.width * 0.3))
+                .animation(reduceMotion ? nil : .easeInOut(duration: 1.1).repeatForever(autoreverses: false), value: sweeping)
+        }
+        .frame(height: 1)
+        .clipped()
+        .onAppear { sweeping = true }
+    }
 }

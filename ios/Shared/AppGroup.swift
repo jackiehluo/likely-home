@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import LikelyHomeCore
 import Security
@@ -41,6 +42,32 @@ enum SharedStore {
         item[kSecValueData as String] = Data(value.utf8)
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         guard SecItemAdd(item as CFDictionary, nil) == errSecSuccess else { throw CoreError.invalidResponse }
+    }
+}
+
+/// Remembers recent Jev answers so sharing the same page again sorts instantly.
+enum RankingCache {
+    private static let key = "jev-ranking-cache-v1"
+    private static let limit = 20
+
+    static func cacheKey(context: PageContext, channels: [Channel]) -> String {
+        var input = "\(context.url?.absoluteString ?? "")\n\(context.selectedText)\n\(context.excerpt.prefix(500))"
+        for channel in channels { input += "\n\(channel.id.rawValue)|\(channel.title)|\(channel.description)" }
+        return SHA256.hash(data: Data(input.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func read(_ cacheKey: String) -> Ranking? {
+        guard let entries = UserDefaults(suiteName: SharedStore.appGroup)?.array(forKey: key) as? [[String: Any]],
+              let entry = entries.first(where: { $0["key"] as? String == cacheKey }),
+              let ordered = entry["ordered"] as? [Int], let suggested = entry["suggested"] as? [Int] else { return nil }
+        return Ranking(orderedIDs: ordered.map(ChannelID.init), suggestedIDs: Set(suggested.map(ChannelID.init)))
+    }
+
+    static func write(_ ranking: Ranking, for cacheKey: String) {
+        guard let defaults = UserDefaults(suiteName: SharedStore.appGroup) else { return }
+        let entries = (defaults.array(forKey: key) as? [[String: Any]] ?? []).filter { $0["key"] as? String != cacheKey }
+        let entry: [String: Any] = ["key": cacheKey, "ordered": ranking.orderedIDs.map(\.rawValue), "suggested": ranking.suggestedIDs.map(\.rawValue)]
+        defaults.set(Array(([entry] + entries).prefix(limit)), forKey: key)
     }
 }
 
