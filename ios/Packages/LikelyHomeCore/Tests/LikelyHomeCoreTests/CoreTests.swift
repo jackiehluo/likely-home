@@ -9,10 +9,10 @@ private func channel(_ id: Int, _ title: String = "Channel") -> Channel {
     Channel(id: ChannelID(id), slug: "channel-\(id)", title: title, description: "Description \(id)", visibility: .private)
 }
 
-@Test func rankingPreservesOrderWhenConfidenceIsWeak() {
-    let channels = [channel(1), channel(2)]
-    let result = orderChannels(channels, probabilities: ["channel_1": 0.21, "channel_2": 0.20])
-    #expect(result?.orderedIDs == [ChannelID(1), ChannelID(2)])
+@Test func rankingSortsWithoutSuggestingWhenConfidenceIsWeak() {
+    let channels = [channel(1), channel(2), channel(3)]
+    let result = orderChannels(channels, probabilities: ["channel_1": 0.05, "channel_2": 0.08, "channel_3": 0.12])
+    #expect(result?.orderedIDs == [ChannelID(3), ChannelID(2), ChannelID(1)])
     #expect(result?.suggestedIDs.isEmpty == true)
 }
 

@@ -27,14 +27,18 @@ export function orderChannels(
   const top = ordered[0];
   if (!top) return null;
   const second = ordered[1];
+  // Jev's probabilities spread thin across a long channel list, so the top pick
+  // is often under 20%. That still beats Are.na's recency order, so always sort;
+  // confidence only decides whether channels are marked as suggested.
   const confident = top.probability >= RANKING_POLICY.minimumTopProbability && (!second || top.probability - second.probability >= RANKING_POLICY.minimumLead);
-  if (!confident) return { orderedIds: channels.map(({ id }) => id), suggestedIds: [] };
   return {
     orderedIds: ordered.map(({ channel }) => channel.id),
-    suggestedIds: ordered
-      .filter(({ probability }) => top.probability - probability <= RANKING_POLICY.suggestedBand)
-      .slice(0, RANKING_POLICY.maxSuggested)
-      .map(({ channel }) => channel.id),
+    suggestedIds: confident
+      ? ordered
+        .filter(({ probability }) => top.probability - probability <= RANKING_POLICY.suggestedBand)
+        .slice(0, RANKING_POLICY.maxSuggested)
+        .map(({ channel }) => channel.id)
+      : [],
   };
 }
 

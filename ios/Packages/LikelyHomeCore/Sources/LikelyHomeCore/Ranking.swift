@@ -27,10 +27,11 @@ public func orderChannels(
     let sorted = scored.sorted { left, right in left.2 == right.2 ? left.0 < right.0 : left.2 > right.2 }
     let top = sorted[0].2
     let second = sorted.count > 1 ? sorted[1].2 : 0
-    guard top >= policy.minimumTopProbability, top - second >= policy.minimumLead else {
-        return Ranking(orderedIDs: channels.map(\.id), suggestedIDs: [])
-    }
-    let suggested = sorted.prefix(policy.maxSuggested).filter { top - $0.2 <= policy.suggestedBand }.map { $0.1.id }
+    // Jev's probabilities spread thin across a long channel list, so the top pick
+    // is often under 20%. That still beats Are.na's recency order, so always sort;
+    // confidence only decides whether channels are marked as suggested.
+    let confident = top >= policy.minimumTopProbability && top - second >= policy.minimumLead
+    let suggested = confident ? sorted.prefix(policy.maxSuggested).filter { top - $0.2 <= policy.suggestedBand }.map { $0.1.id } : []
     return Ranking(orderedIDs: sorted.map { $0.1.id }, suggestedIDs: Set(suggested))
 }
 

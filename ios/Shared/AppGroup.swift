@@ -47,7 +47,7 @@ enum SharedStore {
 
 /// Remembers recent Jev answers so sharing the same page again sorts instantly.
 enum RankingCache {
-    private static let key = "jev-ranking-cache-v1"
+    private static let key = "jev-ranking-cache-v2"
     private static let limit = 20
 
     static func cacheKey(context: PageContext, channels: [Channel]) -> String {

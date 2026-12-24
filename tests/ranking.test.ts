@@ -18,13 +18,21 @@ describe("orderChannels", () => {
     expect(result).toEqual({ orderedIds: [2, 3, 1], suggestedIds: [2] });
   });
 
-  test("preserves Are.na order when confidence is weak", () => {
+  test("still sorts, without suggesting, when confidence is weak", () => {
     const result = orderChannels(channels, new Map([
-      [optionKey(1), 0.34],
+      [optionKey(1), 0.32],
       [optionKey(2), 0.33],
-      [optionKey(3), 0.33],
+      [optionKey(3), 0.35],
     ]));
-    expect(result).toEqual({ orderedIds: [1, 2, 3], suggestedIds: [] });
+    expect(result).toEqual({ orderedIds: [3, 2, 1], suggestedIds: [] });
+  });
+
+  test("sorts a long list where the top pick is well under 20%", () => {
+    const many: Channel[] = Array.from({ length: 120 }, (_, index) => ({ id: index + 1, slug: `c${index + 1}`, title: `C${index + 1}`, description: "", visibility: "private" }));
+    const probabilities = new Map(many.map(({ id }) => [optionKey(id), id === 87 ? 0.09 : id === 40 ? 0.06 : 0.85 / 118]));
+    const result = orderChannels(many, probabilities);
+    expect(result?.orderedIds.slice(0, 2)).toEqual([87, 40]);
+    expect(result?.suggestedIds).toEqual([]);
   });
 
   test("rejects incomplete probabilities", () => {

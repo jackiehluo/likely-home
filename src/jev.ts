@@ -10,7 +10,8 @@ const ChoiceAnswer = z.object({
 }).passthrough();
 const JevResponse = z.object({ answers: z.object({ home: ChoiceAnswer }).passthrough() }).passthrough();
 
-const RANKING_CACHE_KEY = "jevRankingCache";
+// v2: earlier entries may hold an unsorted answer from the old confidence gate.
+const RANKING_CACHE_KEY = "jevRankingCacheV2";
 const RANKING_CACHE_LIMIT = 20;
 type RankingCacheEntry = { key: string; ranking: Ranking };
 

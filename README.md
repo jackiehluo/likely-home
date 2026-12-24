@@ -22,7 +22,7 @@ The extension requests Are.na's `write` scope because capture creates blocks and
 - Right-click an image and choose **Connect image to Are.na**.
 - On an Are.na block or channel page, open the extension to connect the existing item instead of creating a duplicate link block.
 
-Channels appear in Are.na order first. Jev ranks the visible list in a separate request. If Jev is unavailable, unconfigured, slow, or uncertain, the original order remains.
+Channels appear in Are.na order first. Jev ranks the visible list in a separate request. Jev’s order is used even when it’s unsure, since its pick still beats recency. If Jev is unavailable, unconfigured, or slow, the original order remains.
 
 ## Verify
 
